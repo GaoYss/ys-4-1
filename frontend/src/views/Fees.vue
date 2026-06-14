@@ -33,7 +33,7 @@
         <label>截止日期<input v-model="generateForm.due_date" type="date" required /></label>
         <button type="submit">预览并生成账单</button>
       </form>
-      <p v-if="message" class="notice">{{ message }}</p>
+      <p v-if="message" :class="['notice', messageType]">{{ message }}</p>
     </section>
 
     <section class="panel">
@@ -167,8 +167,9 @@
           </div>
         </div>
         <div class="modal-footer">
+          <p v-if="previewData.summary.to_generate_count === 0" class="empty-hint">无可生成的账单，请检查房屋状态</p>
           <button class="btn-secondary" @click="closePreview">取消</button>
-          <button class="btn-primary" @click="confirmGenerate" :disabled="isGenerating">
+          <button class="btn-primary" @click="confirmGenerate" :disabled="isGenerating || previewData.summary.to_generate_count === 0">
             {{ isGenerating ? '生成中...' : '确认生成' }}
           </button>
         </div>
@@ -186,6 +187,7 @@ import StatusBadge from "../components/StatusBadge.vue";
 const feeTypes = ref([]);
 const bills = ref([]);
 const message = ref("");
+const messageType = ref("");
 const feeForm = reactive({ name: "", billing_method: "fixed", amount: 0, cycle: "monthly" });
 const generateForm = reactive({ fee_type: "", period: "2026-06", due_date: "2026-06-30" });
 const showPreview = ref(false);
@@ -231,8 +233,14 @@ async function saveFeeType() {
 
 async function previewGenerate() {
   message.value = "";
-  previewData.value = await propertyApi.previewBills({ ...generateForm });
-  showPreview.value = true;
+  messageType.value = "";
+  try {
+    previewData.value = await propertyApi.previewBills({ ...generateForm });
+    showPreview.value = true;
+  } catch (error) {
+    messageType.value = "error";
+    message.value = "预览加载失败：" + (error.response?.data?.detail || error.message || "请稍后重试");
+  }
 }
 
 function closePreview() {
@@ -241,10 +249,16 @@ function closePreview() {
 
 async function confirmGenerate() {
   if (isGenerating.value) return;
+  if (previewData.value.summary.to_generate_count === 0) return;
   isGenerating.value = true;
   try {
     const result = await propertyApi.generateBills({ ...generateForm });
-    message.value = `已生成 ${result.created_count} 条，跳过 ${result.skipped_count} 条`;
+    let msg = `已生成 ${result.created_count} 条，跳过 ${result.skipped_count} 条`;
+    if (result.abnormal_count > 0) {
+      msg += `，金额异常 ${result.abnormal_count} 条`;
+    }
+    message.value = msg;
+    messageType.value = "";
     showPreview.value = false;
     await load();
   } finally {
@@ -456,6 +470,21 @@ onMounted(load);
 
 .warning-text div {
   margin-bottom: 2px;
+}
+
+.notice.error {
+  color: #e03131;
+  background: #fff5f5;
+  padding: 8px 12px;
+  border-radius: 4px;
+  border-left: 3px solid #e03131;
+}
+
+.empty-hint {
+  flex: 1;
+  margin: 0;
+  color: #e03131;
+  font-size: 13px;
 }
 
 @media (max-width: 768px) {

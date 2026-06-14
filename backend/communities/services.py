@@ -89,13 +89,18 @@ def preview_bills(fee_type_id, period, due_date, room_ids=None):
 @transaction.atomic
 def generate_bills(fee_type_id, period, due_date, room_ids=None):
     fee_type = FeeType.objects.get(pk=fee_type_id, is_active=True)
-    rooms = Room.objects.filter(is_active=True)
+    rooms = Room.objects.all()
     if room_ids:
         rooms = rooms.filter(id__in=room_ids)
 
     created = []
     skipped = 0
+    abnormal = 0
     for room in rooms.select_related("building"):
+        if not room.is_active:
+            skipped += 1
+            continue
+
         existing_bill = Bill.objects.filter(
             room=room,
             fee_type=fee_type,
@@ -112,7 +117,7 @@ def generate_bills(fee_type_id, period, due_date, room_ids=None):
         if amount <= 0:
             is_abnormal = True
         if is_abnormal:
-            skipped += 1
+            abnormal += 1
             continue
 
         bill = Bill.objects.create(
@@ -125,7 +130,7 @@ def generate_bills(fee_type_id, period, due_date, room_ids=None):
             status=Bill.UNPAID,
         )
         created.append(bill)
-    return created, skipped
+    return created, skipped, abnormal
 
 
 @transaction.atomic

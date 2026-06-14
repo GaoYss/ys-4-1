@@ -82,12 +82,13 @@ class BillViewSet(viewsets.ModelViewSet):
         if not all([fee_type_id, period, due_date]):
             return Response({"detail": "fee_type、period、due_date 为必填项"}, status=status.HTTP_400_BAD_REQUEST)
 
-        created, skipped = generate_bills(fee_type_id, period, due_date, room_ids)
+        created, skipped, abnormal = generate_bills(fee_type_id, period, due_date, room_ids)
         return Response(
             {
                 "created": BillSerializer(created, many=True).data,
                 "created_count": len(created),
                 "skipped_count": skipped,
+                "abnormal_count": abnormal,
             },
             status=status.HTTP_201_CREATED,
         )
