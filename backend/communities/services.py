@@ -11,6 +11,81 @@ def make_number(prefix):
     return f"{prefix}{timezone.now().strftime('%Y%m%d%H%M%S%f')}"
 
 
+def preview_bills(fee_type_id, period, due_date, room_ids=None):
+    fee_type = FeeType.objects.get(pk=fee_type_id, is_active=True)
+    rooms = Room.objects.all()
+    if room_ids:
+        rooms = rooms.filter(id__in=room_ids)
+
+    to_generate = []
+    to_skip = []
+    abnormal_amount = []
+    total_amount = Decimal("0.00")
+
+    for room in rooms.select_related("building"):
+        room_info = {
+            "room_id": room.id,
+            "room_label": f"{room.building.name}-{room.room_no}",
+            "owner_name": room.owner_name,
+            "area": str(room.area),
+            "phone": room.phone,
+        }
+
+        if not room.is_active:
+            to_skip.append({
+                **room_info,
+                "skip_reason": "房屋未入住",
+            })
+            continue
+
+        existing_bill = Bill.objects.filter(
+            room=room,
+            fee_type=fee_type,
+            period=period,
+        ).exists()
+
+        if existing_bill:
+            to_skip.append({
+                **room_info,
+                "skip_reason": f"{period} {fee_type.name} 账单已存在",
+            })
+            continue
+
+        amount = fee_type.calculate_amount(room)
+        room_info["amount"] = str(amount)
+        room_info["fee_name"] = fee_type.name
+        room_info["period"] = period
+        room_info["due_date"] = due_date
+
+        warnings = []
+        if fee_type.billing_method == FeeType.AREA and room.area <= 0:
+            warnings.append("房屋面积为0，按面积计费金额异常")
+        if amount <= 0:
+            warnings.append("计算金额为0或负数")
+
+        if warnings:
+            abnormal_amount.append({
+                **room_info,
+                "warnings": warnings,
+            })
+        else:
+            to_generate.append(room_info)
+            total_amount += amount
+
+    return {
+        "to_generate": to_generate,
+        "to_skip": to_skip,
+        "abnormal_amount": abnormal_amount,
+        "summary": {
+            "total_rooms": rooms.count(),
+            "to_generate_count": len(to_generate),
+            "to_skip_count": len(to_skip),
+            "abnormal_count": len(abnormal_amount),
+            "total_amount": str(total_amount),
+        },
+    }
+
+
 @transaction.atomic
 def generate_bills(fee_type_id, period, due_date, room_ids=None):
     fee_type = FeeType.objects.get(pk=fee_type_id, is_active=True)
@@ -21,22 +96,35 @@ def generate_bills(fee_type_id, period, due_date, room_ids=None):
     created = []
     skipped = 0
     for room in rooms.select_related("building"):
-        amount = fee_type.calculate_amount(room)
-        bill, was_created = Bill.objects.get_or_create(
+        existing_bill = Bill.objects.filter(
             room=room,
             fee_type=fee_type,
             period=period,
-            defaults={
-                "bill_no": make_number("B"),
-                "amount": amount,
-                "due_date": due_date,
-                "status": Bill.UNPAID,
-            },
-        )
-        if was_created:
-            created.append(bill)
-        else:
+        ).exists()
+        if existing_bill:
             skipped += 1
+            continue
+
+        amount = fee_type.calculate_amount(room)
+        is_abnormal = False
+        if fee_type.billing_method == FeeType.AREA and room.area <= 0:
+            is_abnormal = True
+        if amount <= 0:
+            is_abnormal = True
+        if is_abnormal:
+            skipped += 1
+            continue
+
+        bill = Bill.objects.create(
+            room=room,
+            fee_type=fee_type,
+            period=period,
+            bill_no=make_number("B"),
+            amount=amount,
+            due_date=due_date,
+            status=Bill.UNPAID,
+        )
+        created.append(bill)
     return created, skipped
 
 

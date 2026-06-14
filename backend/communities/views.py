@@ -14,7 +14,7 @@ from .serializers import (
     ReminderSerializer,
     RoomSerializer,
 )
-from .services import create_overdue_reminders, dashboard_stats, generate_bills, pay_bill
+from .services import create_overdue_reminders, dashboard_stats, generate_bills, pay_bill, preview_bills
 
 
 class BuildingViewSet(viewsets.ModelViewSet):
@@ -57,6 +57,21 @@ class BillViewSet(viewsets.ModelViewSet):
         if period:
             queryset = queryset.filter(period=period)
         return queryset
+
+    @action(detail=False, methods=["post"])
+    def preview(self, request):
+        fee_type_id = request.data.get("fee_type")
+        period = request.data.get("period")
+        due_date = request.data.get("due_date")
+        room_ids = request.data.get("room_ids")
+        if not all([fee_type_id, period, due_date]):
+            return Response({"detail": "fee_type、period、due_date 为必填项"}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            result = preview_bills(fee_type_id, period, due_date, room_ids)
+            return Response(result, status=status.HTTP_200_OK)
+        except FeeType.DoesNotExist:
+            return Response({"detail": "费用类型不存在或未启用"}, status=status.HTTP_404_NOT_FOUND)
 
     @action(detail=False, methods=["post"])
     def generate(self, request):

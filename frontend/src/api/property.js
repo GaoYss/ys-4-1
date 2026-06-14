@@ -9,6 +9,7 @@ export const propertyApi = {
   listFeeTypes: () => http.get("/fee-types/").then(unwrap),
   createFeeType: (payload) => http.post("/fee-types/", payload).then(unwrap),
   listBills: (params = {}) => http.get("/bills/", { params }).then(unwrap),
+  previewBills: (payload) => http.post("/bills/preview/", payload).then(unwrap),
   generateBills: (payload) => http.post("/bills/generate/", payload).then(unwrap),
   payBill: (id, payload) => http.post(`/bills/${id}/pay/`, payload).then(unwrap),
   listPayments: () => http.get("/payments/").then(unwrap),
